@@ -195,20 +195,31 @@ def tunnel(handler, options):
         handler.close_connection = True
 
 
-def create_line(config):
-    """Build the server for a validated configuration: core proxy plus declared modules."""
+def build(config, mods, floor=None):
+    """The module chain and core options for one combination of line and boundary floor."""
     options = {}
-    setup = {"config": config, "options": options}
+    setup = {"config": config, "options": options, "boundary": floor}
     chain = []
     for name in ORDER:
-        block = (config.get("modules") or {}).get(name)
-        if block is None and name not in (config.get("modules") or {}):
+        if name not in mods and not (name == "rateLimit" and floor and floor["limits"]):
             continue
-        mw = factory(name)(block, setup)
+        mw = factory(name)(mods.get(name), setup)
         if mw:
             chain.append(mw)
+    return chain, options
 
-    def core(ex):
+
+def create_line(config):
+    """Build the server for a validated configuration: core proxy plus declared modules."""
+    from .boundary import start
+    current = [None]  # (chain, options), swapped whole by a boundary refresh
+    if config.get("boundary"):
+        current[0] = start(config, lambda built: current.__setitem__(0, built))
+    else:
+        current[0] = build(config, config.get("modules") or {})
+    options = current[0][1]
+
+    def core(ex, options):
         if config["mode"] == "reverse":
             routed = options["target"](ex.path) if options.get("target") else None
             base = urlsplit(routed[0] if routed else config["upstream"])
@@ -222,10 +233,11 @@ def create_line(config):
         path = (u.path or "/") + (f"?{u.query}" if u.query else "")
         send(ex, u.scheme, u.hostname, u.port or (443 if u.scheme == "https" else 80), path, options)
 
-    def handle(ex, i=0):
+    def handle(ex, i=0, built=None):
+        chain, opts = built or current[0]
         if i == len(chain):
-            return core(ex)
-        chain[i](ex, lambda: handle(ex, i + 1))
+            return core(ex, opts)
+        chain[i](ex, lambda: handle(ex, i + 1, (chain, opts)))
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -241,7 +253,7 @@ def create_line(config):
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
-            tunnel(self, options)
+            tunnel(self, current[0][1])
 
         def handle_one(self):
             ex = Exchange(self)

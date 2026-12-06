@@ -1,4 +1,8 @@
-"""rateLimit: fixed windows, with the IETF RateLimit headers."""
+"""rateLimit: fixed windows, with the IETF RateLimit headers.
+
+A line's own limit is named "default"; limits from its boundary chain
+("boundary", "boundary-2", ...) count alongside it, and any one can refuse.
+"""
 import math
 import threading
 import time
@@ -8,39 +12,53 @@ from ..config import ConfigError
 
 
 def build(block, setup):
-    strict(block, {"limit", "window", "key"}, "modules.rateLimit")
-    limit = block.get("limit")
-    if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
-        raise ConfigError("modules.rateLimit.limit: must be at least 1")
-    length = duration(block.get("window"), "modules.rateLimit.window")
-    if not length:
-        raise ConfigError("modules.rateLimit.window: required")
-    key_by = block.get("key", "ip")
-    if key_by not in ("ip", "consumer", "global"):
-        raise ConfigError(f"modules.rateLimit.key: {key_by!r} must be ip, consumer or global")
+    limits = []
+    if block is not None:
+        strict(block, {"limit", "window", "key"}, "modules.rateLimit")
+        limit = block.get("limit")
+        if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
+            raise ConfigError("modules.rateLimit.limit: must be at least 1")
+        length = duration(block.get("window"), "modules.rateLimit.window")
+        if not length:
+            raise ConfigError("modules.rateLimit.window: required")
+        limits.append({"name": "default", "limit": limit, "window": length, "key": block.get("key", "ip")})
+    floor = setup.get("boundary")
+    if floor:
+        limits += floor["limits"]
+    if not limits:
+        return None
+    for l in limits:
+        if l["key"] not in ("ip", "consumer", "global"):
+            raise ConfigError(f"rateLimit.key: {l['key']!r} must be ip, consumer or global")
+        l["windows"] = {}
     lock = threading.Lock()
-    windows = {}
-    policy = f'"default";q={limit};w={int(length)}'
+    policy = ", ".join(f'"{l["name"]}";q={l["limit"]};w={int(l["window"])}' for l in limits)
 
     def rate_limit(ex, next):
-        key = "global"
-        if key_by == "ip" or (key_by == "consumer" and not ex.state.get("consumer")):
-            key = f"ip:{ex.client_ip}"
-        elif key_by == "consumer":
-            key = f"consumer:{ex.state['consumer']}"
         now = time.monotonic()
-        with lock:
-            win = windows.get(key)
-            if win is None or now - win[0] >= length:
-                win = windows[key] = [now, 0]
-            win[1] += 1
-            count, reset = win[1], win[0] + length - now
-        t = math.ceil(reset)
+        states, over, retry = [], None, 0
+        for l in limits:
+            key = "global"
+            if l["key"] == "ip" or (l["key"] == "consumer" and not ex.state.get("consumer")):
+                key = f"ip:{ex.client_ip}"
+            elif l["key"] == "consumer":
+                key = f"consumer:{ex.state['consumer']}"
+            with lock:
+                win = l["windows"].get(key)
+                if win is None or now - win[0] >= l["window"]:
+                    win = l["windows"][key] = [now, 0]
+                win[1] += 1
+                count, reset = win[1], win[0] + l["window"] - now
+            t = math.ceil(reset)
+            states.append(f'"{l["name"]}";r={max(l["limit"] - count, 0)};t={t}')
+            if count > l["limit"]:
+                over = over or l
+                retry = max(retry, t)
         ex.add_response_header("RateLimit-Policy", policy)
-        ex.add_response_header("RateLimit", f'"default";r={max(limit - count, 0)};t={t}')
-        if count > limit:
-            ex.add_response_header("Retry-After", str(t))
-            return ex.problem(429, "Too Many Requests", f"limit of {limit} per {block['window']} reached")
+        ex.add_response_header("RateLimit", ", ".join(states))
+        if over:
+            ex.add_response_header("Retry-After", str(retry))
+            return ex.problem(429, "Too Many Requests", f"{over['name']} limit of {over['limit']} per {over['window']} s reached")
         next()
 
     return rate_limit

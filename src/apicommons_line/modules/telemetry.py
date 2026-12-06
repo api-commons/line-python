@@ -38,15 +38,21 @@ def build(block, setup):
         raise ConfigError("modules.telemetry.sampleRate: must be between 0 and 1")
     base = base.rstrip("/")
     resource = {"attributes": [s("service.name", setup["config"].get("name") or "line")]}
+    bases = [base]
+    floor = setup.get("boundary")
+    if floor:
+        bases += [u.rstrip("/") for u in floor["extra_otlp"]]
+        resource["attributes"] += [s("line.boundary.id", floor["id"]), s("line.boundary.version", floor["version"])]
     pending, lock = [], threading.Lock()
 
     def post(path, body):
         # Dropped on failure: telemetry never holds up the line.
-        try:
-            req = urllib.request.Request(base + path, json.dumps(body).encode(), {"Content-Type": "application/json"})
-            urllib.request.urlopen(req, timeout=3).close()
-        except Exception:
-            pass
+        for b in bases:
+            try:
+                req = urllib.request.Request(b + path, json.dumps(body).encode(), {"Content-Type": "application/json"})
+                urllib.request.urlopen(req, timeout=3).close()
+            except Exception:
+                pass
 
     def attrs(r):
         return [s("http.request.method", r["method"]), s("url.path", r["path"]), i("http.response.status_code", r["status"]), s("server.address", r["host"])]

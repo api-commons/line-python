@@ -44,7 +44,9 @@ def validate(c):
     if not isinstance(c.get("listen"), str) or not re.fullmatch(r"([^:]*):([0-9]{1,5})", c["listen"]):
         errs.append(f"listen: {c.get('listen')!r} must be host:port")
     if "boundary" in c:
-        errs.append("boundary: boundaries are not implemented in this install")
+        b = c["boundary"]
+        if not isinstance(b, dict) or not isinstance(b.get("url"), str) or set(b) - {"url", "key"}:
+            errs.append("boundary: must be {url, key}")
     modules = c.get("modules")
     if modules is not None and not isinstance(modules, dict):
         errs.append("modules: must be a mapping")
