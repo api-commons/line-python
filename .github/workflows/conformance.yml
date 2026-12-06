@@ -1,0 +1,23 @@
+name: conformance
+on: [push, pull_request]
+jobs:
+  conformance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: impl }
+      - uses: actions/checkout@v4
+        with:
+          repository: api-commons/line-spec
+          token: ${{ secrets.LINE_SPEC_TOKEN }}
+          path: line-spec
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: build
+        working-directory: impl
+        run: pip install -e '.[jwt]'
+      - name: conformance suite (core, modules, boundaries)
+        working-directory: line-spec
+        run: node conformance/run.mjs --cmd "python -m apicommons_line {config}" --suite all
