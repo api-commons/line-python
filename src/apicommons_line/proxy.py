@@ -197,13 +197,19 @@ def tunnel(handler, options):
 
 def build(config, mods, floor=None):
     """The module chain and core options for one combination of line and boundary floor."""
-    options = {}
-    setup = {"config": config, "options": options, "boundary": floor}
+    import threading
+    # options["done"] is set when a boundary refresh replaces this build; modules stop background work then.
+    options = {"done": threading.Event()}
+    setup = {"config": config, "options": options, "boundary": floor, "done": options["done"]}
     chain = []
     for name in ORDER:
         if name not in mods and not (name == "rateLimit" and floor and floor["limits"]):
             continue
-        mw = factory(name)(mods.get(name), setup)
+        try:
+            mw = factory(name)(mods.get(name), setup)
+        except Exception:
+            options["done"].set()
+            raise
         if mw:
             chain.append(mw)
     return chain, options

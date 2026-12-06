@@ -92,14 +92,22 @@ def build(block, setup):
         return {"resourceMetrics": [{"resource": resource, "scopeMetrics": [{"scope": SCOPE, "metrics": [
             {"name": "http.server.request.duration", "unit": "s", "histogram": {"aggregationTemporality": 1, "dataPoints": points}}]}]}]}
 
+    done = setup.get("done") or threading.Event()
+
     def loop():
         while True:
-            time.sleep(1)
-            with lock:
-                batch = pending[:]
-                pending.clear()
-            if not batch:
-                continue
+            if done.wait(1):
+                # Replaced by a refresh: let in-flight requests finish, flush, stop.
+                time.sleep(2)
+                flush()
+                return
+            flush()
+
+    def flush():
+        with lock:
+            batch = pending[:]
+            pending.clear()
+        if batch:
             if "traces" in signals:
                 post("/v1/traces", traces(batch))
             if "logs" in signals:

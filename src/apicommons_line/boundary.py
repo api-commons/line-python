@@ -159,6 +159,7 @@ def start(config, swap):
     ref = config["boundary"]
     chain, raw = fetch_chain(ref)
     built = _build(config, chain)
+    first = built
 
     def every(c):
         try:
@@ -167,18 +168,21 @@ def start(config, swap):
             return 60
 
     def refresh():
-        nonlocal chain, raw
+        nonlocal chain, raw, built
         while True:
             time.sleep(every(chain))
             try:
                 nxt, nraw = fetch_chain(ref)
                 if nraw == raw:
                     continue
-                swap(_build(config, nxt))
+                nb = _build(config, nxt)
+                swap(nb)
+                built[1]["done"].set()
+                built = nb
                 chain, raw = nxt, nraw
                 print(f"line: boundary now at version {chain[0]['version']}", file=sys.stderr)
             except Exception as e:
                 print(f"line: boundary refresh failed, keeping version {chain[0]['version']}: {e}", file=sys.stderr)
 
     threading.Thread(target=refresh, daemon=True).start()
-    return built
+    return first
