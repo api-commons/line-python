@@ -4,6 +4,7 @@
     line init --from <source>      write a commented configuration
     line check <config> [--json]   would it start? if not, why, and how to fix it
     line explain <config> [--json]
+    line mcp                       the same, as an MCP server over stdio
 """
 import argparse
 import json
@@ -18,6 +19,10 @@ def emit(as_json, value, text):
 
 def main():
     argv = sys.argv[1:]
+    if argv and argv[0] == "mcp":
+        from .mcp import serve
+        serve()
+        return
     cmd = "run"
     if argv and argv[0] in ("run", "init", "check", "explain"):
         cmd, argv = argv[0], argv[1:]
