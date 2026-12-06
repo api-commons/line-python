@@ -19,7 +19,7 @@ from ..config import ConfigError
 from ..shared import window_start
 
 FIELDS = ("calls", "errors", "bytesIn", "bytesOut", "inputTokens", "outputTokens", "cost")
-PRICE_KEYS = {"operation", "host", "method", "call", "megabyte", "inputTokens", "outputTokens"}
+PRICE_KEYS = {"operation", "host", "method", "plan", "call", "megabyte", "inputTokens", "outputTokens"}
 MAX_JSON = 4 << 20  # JSON bodies above this are counted, not parsed
 
 
@@ -211,6 +211,8 @@ def build(block, setup):
                      sv("line.meter.direction", direction), sv("line.meter.currency", currency)]
             if u.get("model"):
                 attrs.append(sv("line.meter.model", u["model"]))
+            if u.get("plan"):
+                attrs.append(sv("line.meter.plan", u["plan"]))
             p = {"attributes": attrs + extra, "startTimeUnixNano": t0, "timeUnixNano": now}
             if dbl:
                 p["asDouble"] = round(v, 6)
@@ -275,6 +277,7 @@ def build(block, setup):
             else:
                 op = f"{ex.method} /{ex.path.lstrip('/').split('/', 1)[0]}"
         consumer = who or "anonymous"
+        plan = ex.state.get("plan") or ""
         n = {k: 0 for k in FIELDS}
         n["calls"], n["bytesIn"], n["bytesOut"] = 1, len(ex._body or b""), rec.n
         n["inputTokens"], n["outputTokens"], model = rec.tokens()
@@ -285,7 +288,8 @@ def build(block, setup):
             for p in prices:
                 if ((not p.get("operation") or p["operation"] == op)
                         and (not p.get("host") or p["host"].lower() == host.lower())
-                        and (not p.get("method") or p["method"].upper() == ex.method.upper())):
+                        and (not p.get("method") or p["method"].upper() == ex.method.upper())
+                        and (not p.get("plan") or p["plan"] == plan)):
                     f = lambda k: p.get(k) or 0
                     n["cost"] = (f("call") + f("megabyte") * (n["bytesIn"] + n["bytesOut"]) / 1e6
                                  + f("inputTokens") * n["inputTokens"] / 1e6 + f("outputTokens") * n["outputTokens"] / 1e6)
@@ -297,7 +301,8 @@ def build(block, setup):
                         n["cost"] = pl["per_call"] + pl["input"] * n["inputTokens"] + pl["output"] * n["outputTokens"]
         now = time.monotonic()
         with lock:
-            u = usage.setdefault((op, consumer, model), {"operation": op, "consumer": consumer, **({"model": model} if model else {}),
+            u = usage.setdefault((op, consumer, model, plan), {"operation": op, "consumer": consumer, **({"model": model} if model else {}),
+                                                               **({"plan": plan} if plan else {}),
                                                          **{k: 0 for k in FIELDS}})
             for k in FIELDS:
                 u[k] += n[k]

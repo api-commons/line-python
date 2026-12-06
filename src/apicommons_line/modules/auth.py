@@ -3,13 +3,14 @@ import base64
 import hmac
 import json
 import re
+import sys
 import threading
 import time
 from urllib.parse import parse_qs
 
 import yaml
 
-from . import read_source, sha256_hex, strict
+from . import duration, read_source, sha256_hex, strict
 from ..config import ConfigError
 
 LEEWAY = 60
@@ -19,7 +20,7 @@ def build(block, setup):
     strict(block, {"apiKey", "jwt"}, "modules.auth")
     methods, challenge = [], ""
     if "apiKey" in block:
-        methods.append(api_key(block["apiKey"]))
+        methods.append(api_key(block["apiKey"], setup))
         challenge = f'ApiKey in="{block["apiKey"]["in"]}", name="{block["apiKey"]["name"]}"'
     if "jwt" in block:
         methods.append(jwt(block["jwt"]))
@@ -33,6 +34,8 @@ def build(block, setup):
             v = m(ex)
             if v.get("consumer"):
                 ex.state["consumer"] = v["consumer"]
+                if v.get("plan"):
+                    ex.state["plan"] = v["plan"]
                 return next()
             scope_short = scope_short or v.get("insufficient_scope", False)
         if scope_short:
@@ -44,18 +47,43 @@ def build(block, setup):
     return auth
 
 
-def api_key(c):
-    strict(c, {"in", "name", "keys"}, "modules.auth.apiKey")
-    if c.get("in") not in ("header", "query") or not c.get("name") or not c.get("keys"):
-        raise ConfigError("modules.auth.apiKey: needs in (header or query), name and keys")
-    try:
-        doc = yaml.safe_load(read_source(c["keys"]))
-    except Exception as e:
-        raise ConfigError(f"modules.auth.apiKey.keys: {e}") from e
+def load_keys(c):
+    """Read and check a keys document; one at a URL with a pinned key must carry a valid detached signature."""
+    raw = read_source(c["keys"])
+    if c.get("key"):
+        from ..boundary import verify
+        verify({"url": c["keys"], "key": c["key"]}, raw)
+    doc = yaml.safe_load(raw)
     keys = (doc or {}).get("keys") or []
     for i, k in enumerate(keys):
         if not isinstance(k, dict) or not k.get("consumer") or bool(k.get("key")) == bool(k.get("sha256")):
-            raise ConfigError(f"modules.auth.apiKey.keys[{i}]: needs a consumer and exactly one of key or sha256")
+            raise ConfigError(f"keys[{i}]: needs a consumer and exactly one of key or sha256")
+    return keys
+
+
+def api_key(c, setup=None):
+    strict(c, {"in", "name", "keys", "key", "refresh"}, "modules.auth.apiKey")
+    if c.get("in") not in ("header", "query") or not c.get("name") or not c.get("keys"):
+        raise ConfigError("modules.auth.apiKey: needs in (header or query), name and keys")
+    every = duration(c.get("refresh") or "60s", "modules.auth.apiKey.refresh")
+    if every <= 0:
+        raise ConfigError("modules.auth.apiKey.refresh: a duration like 60s")
+    try:
+        first = load_keys(c)
+    except Exception as e:
+        raise ConfigError(f"modules.auth.apiKey.keys: {e}") from e
+    current = [first]  # swapped whole: readers see the old list or the new one, never a mix
+    if str(c["keys"]).startswith(("http://", "https://")):
+        done = (setup or {}).get("done") or threading.Event()
+
+        def refresh():
+            while not done.wait(every):
+                try:
+                    current[0] = load_keys(c)
+                except Exception as e:
+                    print(f"line: auth: keeping the last good consumer list: {e}", file=sys.stderr, flush=True)
+
+        threading.Thread(target=refresh, daemon=True).start()
 
     def check(ex):
         if c["in"] == "header":
@@ -65,10 +93,10 @@ def api_key(c):
         if not presented:
             return {}
         digest = sha256_hex(presented)
-        for k in keys:
+        for k in current[0]:
             if (k.get("key") and hmac.compare_digest(k["key"], presented)) or \
                (k.get("sha256") and hmac.compare_digest(k["sha256"].lower(), digest)):
-                return {"consumer": k["consumer"]}
+                return {"consumer": k["consumer"], "plan": k.get("plan")}
         return {}
 
     return check
