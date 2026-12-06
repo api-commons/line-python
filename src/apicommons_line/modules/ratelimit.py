@@ -9,6 +9,7 @@ import time
 
 from . import duration, strict
 from ..config import ConfigError
+from ..shared import window_start
 
 
 def build(block, setup):
@@ -43,12 +44,19 @@ def build(block, setup):
                 key = f"ip:{ex.client_ip}"
             elif l["key"] == "consumer":
                 key = f"consumer:{ex.state['consumer']}"
-            with lock:
-                win = l["windows"].get(key)
-                if win is None or now - win[0] >= l["window"]:
-                    win = l["windows"][key] = [now, 0]
-                win[1] += 1
-                count, reset = win[1], win[0] + l["window"] - now
+            if l.get("shared"):
+                # counted across the boundary, in clock-aligned windows
+                wall = time.time()
+                start = window_start(wall, l["window"])
+                count = round(l["shared"].add(f"rateLimit/{l['name']}/{key}", l["window"], start, 1))
+                reset = start + l["window"] - wall
+            else:
+                with lock:
+                    win = l["windows"].get(key)
+                    if win is None or now - win[0] >= l["window"]:
+                        win = l["windows"][key] = [now, 0]
+                    win[1] += 1
+                    count, reset = win[1], win[0] + l["window"] - now
             t = math.ceil(reset)
             states.append(f'"{l["name"]}";r={max(l["limit"] - count, 0)};t={t}')
             if count > l["limit"]:

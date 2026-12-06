@@ -16,6 +16,7 @@ import yaml
 
 from . import strict, duration, read_source
 from ..config import ConfigError
+from ..shared import window_start
 
 FIELDS = ("calls", "errors", "bytesIn", "bytesOut", "inputTokens", "outputTokens", "cost")
 PRICE_KEYS = {"operation", "host", "method", "call", "megabyte", "inputTokens", "outputTokens"}
@@ -234,11 +235,23 @@ def build(block, setup):
     def meter(ex, next):
         who = ex.state.get("consumer") or ""
         bkey = lambda b: f"{b['name']}|{who or 'ip:' + ex.client_ip}" if b["key"] == "consumer" else b["name"]
+        def shared_id(b):
+            if b["key"] == "consumer":
+                return f"budget/{b['name']}/consumer:{who}" if who else f"budget/{b['name']}/ip:{ex.client_ip}"
+            return f"budget/{b['name']}/global"
         if budgets:
             now = time.monotonic()
             retry = 0
+            for b in budgets:
+                if b.get("shared"):
+                    wall = time.time()
+                    start = window_start(wall, b["window"])
+                    if b["shared"].known(shared_id(b), b["window"], start) >= b["limit"] - 1e-9:
+                        retry = max(retry, math.ceil(start + b["window"] - wall))
             with lock:
                 for b in budgets:
+                    if b.get("shared"):
+                        continue
                     sp = spent.get(bkey(b))
                     if sp and now - sp[0] < b["window"] and sp[1] >= b["limit"] - 1e-9:
                         retry = max(retry, math.ceil(sp[0] + b["window"] - now))
@@ -289,6 +302,10 @@ def build(block, setup):
             for k in FIELDS:
                 u[k] += n[k]
             for b in budgets:
+                if b.get("shared"):
+                    if n["cost"] > 0:
+                        b["shared"].add(shared_id(b), b["window"], window_start(time.time(), b["window"]), n["cost"])
+                    continue
                 k = bkey(b)
                 sp = spent.get(k)
                 if not sp or now - sp[0] >= b["window"]:

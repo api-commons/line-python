@@ -9,8 +9,9 @@ import yaml
 
 from .config import ConfigError
 from .modules import ORDER, duration, read_source
+from .shared import Shared
 
-DOC_KEYS = {"boundary", "id", "version", "owner", "refresh", "parents", "floor"}
+DOC_KEYS = {"boundary", "id", "version", "owner", "refresh", "parents", "state", "floor"}
 FLOOR_KEYS = {"require", "timeouts", "rateLimit", "cors", "telemetry", "budget"}
 
 
@@ -65,6 +66,10 @@ def fetch_chain(ref):
         if not isinstance(d, dict) or set(d) - DOC_KEYS or d.get("boundary") != "0.1" \
                 or not d.get("id") or not d.get("version") or not isinstance(d.get("floor"), dict):
             raise ConfigError(f"boundary {url}: not a boundary 0.1 document")
+        if "state" in d:
+            st = d["state"]
+            if not isinstance(st, dict) or set(st) - {"url"} or not isinstance(st.get("url"), str) or not st["url"]:
+                raise ConfigError(f"boundary {url}: state: needs a url, and nothing else")
         extra = set(d["floor"]) - FLOOR_KEYS
         if extra:
             raise ConfigError(f"boundary {url}: floor.{sorted(extra)[0]}: not a floor setting")
@@ -94,9 +99,13 @@ def effective(config, chain):
     """A line's modules combined with every floor in the chain."""
     own = config.get("modules") or {}
     mods = {k: (dict(v) if isinstance(v, dict) else v) for k, v in own.items()}
-    floor = {"id": chain[0]["id"], "version": chain[0]["version"], "limits": [], "extra_otlp": [], "budgets": []}
+    floor = {"id": chain[0]["id"], "version": chain[0]["version"], "limits": [], "extra_otlp": [], "budgets": [], "shared": []}
     for i, d in enumerate(chain):
         f = d["floor"]
+        shared = None
+        if d.get("state"):
+            shared = Shared(d["state"]["url"], d["id"])
+            floor["shared"].append(shared)
         for r in f.get("require") or []:
             if r not in own:
                 raise ConfigError(f"boundary {d['id']} requires modules.{r}, which this line does not declare")
@@ -112,12 +121,13 @@ def effective(config, chain):
                     or l["limit"] < 1 or not duration(l.get("window"), f"boundary {d['id']}: rateLimit.window"):
                 raise ConfigError(f"boundary {d['id']}: rateLimit: limit and window are required")
             floor["limits"].append({"name": "boundary" if i == 0 else f"boundary-{i + 1}", "limit": l["limit"],
-                                    "window": duration(l["window"], ""), "key": l.get("key", "ip")})
+                                    "window": duration(l["window"], ""), "key": l.get("key", "ip"), "shared": shared})
         if "budget" in f:
             from .modules.meter import parse_budget
             b = parse_budget("boundary" if i == 0 else f"boundary-{i + 1}", f["budget"] or {}, f"boundary {d['id']}: budget")
             if "meter" not in own:
                 raise ConfigError(f"boundary {d['id']} sets a budget, which needs modules.meter to count spend; declare meter")
+            b["shared"] = shared
             floor["budgets"].append(b)
         if "cors" in f:
             fc = dict(f["cors"] or {})

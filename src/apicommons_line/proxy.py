@@ -222,6 +222,8 @@ def build(config, mods, floor=None):
     # in_force: every module this build runs, in order, declared or applied by the boundary
     in_force = [n for n in ORDER if n in mods or (n == "rateLimit" and floor and floor["limits"])]
     setup = {"config": config, "options": options, "boundary": floor, "done": options["done"], "endpoints": options["endpoints"], "in_force": in_force}
+    for sh in (floor or {}).get("shared") or []:
+        sh.start(options["done"])
     chain = []
     for name in ORDER:
         if name not in mods and not (name == "rateLimit" and floor and floor["limits"]):
