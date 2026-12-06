@@ -46,15 +46,20 @@ def build(block, setup):
         doc = yaml.safe_load(read_source(block["openapi"]))
     except Exception as e:
         raise ConfigError(f"modules.routes.openapi: {e}") from e
-    ops = [(split(p), {m.lower() for m in (item or {}) if m.lower() in METHODS}) for p, item in ((doc or {}).get("paths") or {}).items()]
+    ops = [(split(p), {m.lower(): ((v or {}).get("operationId") if isinstance(v, dict) else None)
+                       for m, v in (item or {}).items() if m.lower() in METHODS})
+           for p, item in ((doc or {}).get("paths") or {}).items()]
     if not ops:
         raise ConfigError("modules.routes.openapi: no paths")
 
     def openapi(ex, next):
         segs = split(ex.path)
         hits = [methods for t, methods in ops if matches(t, segs)]
-        if any(ex.method.lower() in m for m in hits):
-            return next()
+        for m in hits:
+            if ex.method.lower() in m:
+                if m[ex.method.lower()]:
+                    ex.state["operation"] = m[ex.method.lower()]
+                return next()
         if hits:
             return ex.problem(405, "Method Not Allowed", f"{ex.method} is not an operation on {ex.path}")
         ex.problem(404, "Not Found", f"{ex.path} is not in this API")

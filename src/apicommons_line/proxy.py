@@ -30,6 +30,7 @@ class Exchange:
         self.response_headers = []  # added by modules, sent with whatever response follows
         self.status = None
         self._body = None
+        self.observers = []  # objects with start(status, content_type) and chunk(bytes), e.g. meter
 
     @property
     def path(self):
@@ -70,9 +71,18 @@ class Exchange:
                 self._body = rfile.read(length) if length else b""
         return self._body
 
+    def _start(self, status, content_type):
+        for o in self.observers:
+            o.start(status, content_type or "")
+
+    def _chunk(self, data):
+        for o in self.observers:
+            o.chunk(data)
+
     def respond(self, status, headers=(), body=b""):
         h = self.handler
         self.status = status
+        self._start(status, next((v for k, v in list(headers) + self.response_headers if k.lower() == "content-type"), ""))
         h.send_response_only(status)
         sent = set()
         for k, v in list(headers) + self.response_headers:
@@ -83,11 +93,16 @@ class Exchange:
         h.end_headers()
         if body and self.method != "HEAD":
             h.wfile.write(body)
+            self._chunk(body)
 
     def problem(self, status, title, detail):
         """An RFC 9457 Problem Details response."""
         body = json.dumps({"type": "about:blank", "title": title, "status": status, "detail": detail}).encode()
         self.respond(status, [("Content-Type", "application/problem+json")], body)
+
+
+def is_loopback(ip):
+    return ip == "::1" or ip.startswith("127.") or ip.startswith("::ffff:127.")
 
 
 def end_to_end(items):
@@ -144,6 +159,7 @@ def send(ex, scheme, host, port, path, options):
 def relay(ex, up):
     h = ex.handler
     ex.status = up.status
+    ex._start(up.status, up.getheader("content-type") or "")
     h.send_response_only(up.status, up.reason)
     names = set()
     for k, v in end_to_end(up.getheaders()) + ex.response_headers:
@@ -158,6 +174,8 @@ def relay(ex, up):
         return
     while chunk := up.read1(65536):
         h.wfile.write(b"%x\r\n%s\r\n" % (len(chunk), chunk) if chunked else chunk)
+        h.wfile.flush()
+        ex._chunk(chunk)
     if chunked:
         h.wfile.write(b"0\r\n\r\n")
 
@@ -200,7 +218,8 @@ def build(config, mods, floor=None):
     import threading
     # options["done"] is set when a boundary refresh replaces this build; modules stop background work then.
     options = {"done": threading.Event()}
-    setup = {"config": config, "options": options, "boundary": floor, "done": options["done"]}
+    options["endpoints"] = {}  # path -> fn(ex): answered for GET from loopback clients only
+    setup = {"config": config, "options": options, "boundary": floor, "done": options["done"], "endpoints": options["endpoints"]}
     chain = []
     for name in ORDER:
         if name not in mods and not (name == "rateLimit" and floor and floor["limits"]):
@@ -264,6 +283,9 @@ def create_line(config):
         def handle_one(self):
             ex = Exchange(self)
             try:
+                endpoint = current[0][1]["endpoints"].get(ex.path)
+                if endpoint and ex.method == "GET" and not urlsplit(ex.target).scheme and is_loopback(ex.client_ip):
+                    return endpoint(ex)
                 handle(ex)
             except Exception as e:  # a module failing is the line's error, not a crash
                 if ex.status is None:

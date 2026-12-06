@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 from urllib.request import url2pathname
 
 #: The order modules apply in, outermost first (MODULES.md).
-ORDER = ["telemetry", "cors", "auth", "rateLimit", "routes", "timeouts"]
+ORDER = ["telemetry", "cors", "auth", "rateLimit", "routes", "meter", "timeouts"]
 
 #: Modules this install provides, by their name in line.schema.json.
 MODULES = {
@@ -21,6 +21,7 @@ MODULES = {
     "rateLimit": "apicommons_line.modules.ratelimit",
     "routes": "apicommons_line.modules.routes",
     "telemetry": "apicommons_line.modules.telemetry",
+    "meter": "apicommons_line.modules.meter",
 }
 
 
