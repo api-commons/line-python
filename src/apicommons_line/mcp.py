@@ -30,7 +30,7 @@ def _props(required, properties):
 
 TOOLS = [
     {"name": "line_init", "description": "Write a commented Line configuration that starts as it is, from an OpenAPI, an APIs.json or the URL of an API (or for outbound calls, mode forward). Never overwrites without force.",
-     "inputSchema": _props(["out"], {"from": STR, "out": STR, "mode": {"enum": ["reverse", "forward"]}, "upstream": STR, "force": {"type": "boolean"}})},
+     "inputSchema": _props(["out"], {"from": STR, "out": STR, "mode": {"enum": ["reverse", "forward"]}, "upstream": STR, "direction": {"enum": ["produced", "consumed"], "description": "consumed: a reverse line in front of a provider your application calls"}, "force": {"type": "boolean"}})},
     {"name": "line_check", "description": "Would this line start? If not, every reason, with the setting it concerns and a fix to apply.",
      "inputSchema": _props(["config"], {"config": STR})},
     {"name": "line_explain", "description": "What this line does, module by module, in plain language.",
@@ -50,7 +50,7 @@ def call_tool(name, a):
     a = a or {}
     if name == "line_init":
         try:
-            return init(a.get("from") or "", a.get("out") or "line.yaml", a.get("mode") or "reverse", a.get("upstream") or "", bool(a.get("force")))
+            return init(a.get("from") or "", a.get("out") or "line.yaml", a.get("mode") or "reverse", a.get("upstream") or "", bool(a.get("force")), a.get("direction") or "")
         except Exception as e:
             raise ToolError(str(e)) from e
     if name == "line_check":

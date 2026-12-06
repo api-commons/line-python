@@ -36,6 +36,7 @@ def main():
     p.add_argument("--mode", default="reverse", help="init: reverse or forward")
     p.add_argument("--upstream", default="", help="init: the API's URL, when the source does not name one")
     p.add_argument("--force", action="store_true", help="init: replace an existing file")
+    p.add_argument("--direction", default="", help="init: consumed for a reverse line in front of a provider your application calls")
     args = p.parse_args(argv)
     if args.version:
         print(f"line-python, Line specification {SPEC_VERSION}")
@@ -46,7 +47,7 @@ def main():
     if cmd == "init":
         from .cli import init
         try:
-            res = init(args.frm, args.out, args.mode, args.upstream, args.force)
+            res = init(args.frm, args.out, args.mode, args.upstream, args.force, args.direction)
         except Exception as e:
             emit(args.json, {"error": str(e)}, f"line init: {e}\n")
             sys.exit(1)

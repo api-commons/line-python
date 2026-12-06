@@ -146,15 +146,23 @@ def source(frm):
     return p.read_bytes(), p.as_uri()
 
 
-def _meter(w, forward):
-    if forward:
+def _meter(w, forward, direction=""):
+    if direction == "consumed":
+        w("  # The economics of what your application consumes from this provider: calls, bytes,")
+        w("  # AI tokens and cost, by operation and model. Point your SDK's base URL at this line.")
+        w("  # Usage is served at /_line/usage, to this machine only.")
+        w("  meter:")
+        w("    direction: consumed")
+        w("    expose: /_line/usage")
+    elif forward:
         w("  # The economics of what your application consumes: calls, bytes, AI tokens and cost,")
         w("  # by the provider called. Usage is served at /_line/usage, to this machine only.")
     else:
         w("  # The economics of this API: calls, bytes, AI tokens and cost, by operation and")
         w("  # consumer. Usage is served at /_line/usage, to this machine only.")
-    w("  meter:")
-    w("    expose: /_line/usage")
+    if direction != "consumed":
+        w("  meter:")
+        w("    expose: /_line/usage")
     w("    # Add prices to see cost (the first matching rule applies; errors are never priced):")
     w("    # prices:")
     if forward:
@@ -173,7 +181,9 @@ def _meter(w, forward):
     w("    # budget: { limit: 50, window: 24h }")
 
 
-def init(frm="", out="line.yaml", mode="reverse", upstream="", force=False):
+def init(frm="", out="line.yaml", mode="reverse", upstream="", force=False, direction=""):
+    if direction and direction not in ("produced", "consumed"):
+        raise ValueError(f"--direction: {direction!r} must be produced or consumed")
     """Write a commented configuration that starts as it is. Returns {written, modules, next}."""
     out = out or "line.yaml"
     if os.path.exists(out) and not force:
@@ -256,7 +266,7 @@ def init(frm="", out="line.yaml", mode="reverse", upstream="", force=False):
         w("  routes:")
         w(f"    openapi: {q(spec)}")
         res["modules"].append("routes")
-    _meter(w, False)
+    _meter(w, False, direction)
     res["modules"].append("meter")
     for n in sorted(schemes):
         s = schemes[n] or {}

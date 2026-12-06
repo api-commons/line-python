@@ -11,6 +11,9 @@ import urllib.request
 from . import strict
 from ..config import ConfigError, SPEC_VERSION
 
+# Names this process for as long as it runs (service.instance.id).
+INSTANCE_ID = os.urandom(16).hex()
+
 TRACEPARENT = re.compile(r"00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})")
 BOUNDS = [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10]
 SCOPE = {"name": "line-python", "version": SPEC_VERSION}
@@ -38,7 +41,11 @@ def build(block, setup):
         raise ConfigError("modules.telemetry.sampleRate: must be between 0 and 1")
     base = base.rstrip("/")
     setup.setdefault("metrics", [])  # metric objects other modules (meter) contribute
-    resource = {"attributes": [s("service.name", setup["config"].get("name") or "line")]}
+    cfg = setup["config"]
+    resource = {"attributes": [s("service.name", cfg.get("name") or "line"), s("service.instance.id", INSTANCE_ID), s("line.mode", cfg["mode"])]}
+    if cfg.get("upstream"):
+        resource["attributes"].append(s("line.upstream", cfg["upstream"]))
+    resource["attributes"].append(s("line.modules", ",".join(setup.get("in_force", []))))
     bases = [base]
     floor = setup.get("boundary")
     if floor:

@@ -136,7 +136,7 @@ def plan_for(plans, fixed, model):
 
 
 def build(block, setup):
-    block = strict(block if block is not None else {}, {"currency", "expose", "prices", "plans", "budget"}, "modules.meter")
+    block = strict(block if block is not None else {}, {"currency", "direction", "expose", "prices", "plans", "budget"}, "modules.meter")
     currency = block.get("currency", "USD")
     if not isinstance(currency, str) or not re.fullmatch(r"[A-Z]{3}", currency):
         raise ConfigError(f"modules.meter: currency: {currency!r} is not a three-letter currency code")
@@ -170,6 +170,10 @@ def build(block, setup):
 
     config = setup["config"]
     direction = "consumed" if config["mode"] == "forward" else "produced"
+    if "direction" in block:
+        if block["direction"] not in ("produced", "consumed"):
+            raise ConfigError(f"modules.meter: direction: {block['direction']!r} must be produced or consumed")
+        direction = block["direction"]
     name = config.get("name") or "line"
     since = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     lock = threading.Lock()

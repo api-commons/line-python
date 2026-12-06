@@ -219,7 +219,9 @@ def build(config, mods, floor=None):
     # options["done"] is set when a boundary refresh replaces this build; modules stop background work then.
     options = {"done": threading.Event()}
     options["endpoints"] = {}  # path -> fn(ex): answered for GET from loopback clients only
-    setup = {"config": config, "options": options, "boundary": floor, "done": options["done"], "endpoints": options["endpoints"]}
+    # in_force: every module this build runs, in order, declared or applied by the boundary
+    in_force = [n for n in ORDER if n in mods or (n == "rateLimit" and floor and floor["limits"])]
+    setup = {"config": config, "options": options, "boundary": floor, "done": options["done"], "endpoints": options["endpoints"], "in_force": in_force}
     chain = []
     for name in ORDER:
         if name not in mods and not (name == "rateLimit" and floor and floor["limits"]):
