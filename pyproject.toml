@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "apicommons-line"
+version = "0.1.0"
+description = "Line: a composable edge. A proxy with one setting, reverse or forward, and nothing else until you declare a module."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+dependencies = ["pyyaml>=6"]
+
+[project.optional-dependencies]
+jwt = ["cryptography>=42"]
+
+[project.scripts]
+line = "apicommons_line.__main__:main"
+
+[project.urls]
+Specification = "https://github.com/api-commons/line-spec"
+
+[tool.setuptools.packages.find]
+where = ["src"]
