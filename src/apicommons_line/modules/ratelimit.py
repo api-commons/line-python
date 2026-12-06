@@ -12,6 +12,29 @@ from ..config import ConfigError
 from ..shared import window_start
 
 
+def sweep(counter, now):
+    """Drop windows that are over, at most once a window, so a line that sees
+    many clients or consumers does not keep every one it ever saw. Returns how
+    many windows are still open. Callers hold the lock."""
+    if now - counter.get("swept", -math.inf) >= counter["window"]:
+        windows = counter["windows"]
+        for k in [k for k, w in windows.items() if now - w[0] >= counter["window"]]:
+            del windows[k]
+        counter["swept"] = now
+    return len(counter["windows"])
+
+
+def hit(counter, key, now):
+    """Count one request against counter's window for key; returns (count, reset).
+    Callers hold the lock."""
+    sweep(counter, now)
+    win = counter["windows"].get(key)
+    if win is None or now - win[0] >= counter["window"]:
+        win = counter["windows"][key] = [now, 0]
+    win[1] += 1
+    return win[1], win[0] + counter["window"] - now
+
+
 def build(block, setup):
     limits = []
     if block is not None:
@@ -45,6 +68,9 @@ def build(block, setup):
         p = ex.state.get("plan_limits")
         if p and p.get("rate"):
             with lock:
+                for pid in list(plans):  # settings replaced by a refresh, once their windows are over
+                    if pid != p["id"] and sweep(plans[pid], now) == 0:
+                        del plans[pid]
                 pc = plans.get(p["id"])
                 if pc is None:
                     pc = plans[p["id"]] = {**p["rate"], "windows": {}}
@@ -66,11 +92,7 @@ def build(block, setup):
                 reset = start + l["window"] - wall
             else:
                 with lock:
-                    win = l["windows"].get(key)
-                    if win is None or now - win[0] >= l["window"]:
-                        win = l["windows"][key] = [now, 0]
-                    win[1] += 1
-                    count, reset = win[1], win[0] + l["window"] - now
+                    count, reset = hit(l, key, now)
             t = math.ceil(reset)
             states.append(f'"{l["name"]}";r={max(l["limit"] - count, 0)};t={t}')
             if count > l["limit"]:

@@ -168,7 +168,8 @@ def build(block, setup):
         budgets.append(parse_budget("default", block["budget"], "modules.meter.budget"))
     budgets += (setup.get("boundary") or {}).get("budgets") or []
     base_budgets = budgets
-    spent = {}  # budget name + key -> [window start, cost]
+    spent = {}  # budget name + key -> [window start, cost, window length]
+    swept = [-math.inf]
 
     config = setup["config"]
     direction = "consumed" if config["mode"] == "forward" else "produced"
@@ -311,6 +312,10 @@ def build(block, setup):
                                                          **{k: 0 for k in FIELDS}})
             for k in FIELDS:
                 u[k] += n[k]
+            if now - swept[0] >= 60:  # spend in windows that are over
+                for k in [k for k, sp in spent.items() if now - sp[0] >= sp[2]]:
+                    del spent[k]
+                swept[0] = now
             for b in budgets:
                 if b.get("shared"):
                     if n["cost"] > 0:
@@ -319,7 +324,7 @@ def build(block, setup):
                 k = bkey(b)
                 sp = spent.get(k)
                 if not sp or now - sp[0] >= b["window"]:
-                    sp = spent[k] = [now, 0.0]
+                    sp = spent[k] = [now, 0.0, b["window"]]
                 sp[1] += n["cost"]
 
     return meter
