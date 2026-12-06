@@ -11,7 +11,7 @@ from .config import ConfigError
 from .modules import ORDER, duration, read_source
 
 DOC_KEYS = {"boundary", "id", "version", "owner", "refresh", "parents", "floor"}
-FLOOR_KEYS = {"require", "timeouts", "rateLimit", "cors", "telemetry"}
+FLOOR_KEYS = {"require", "timeouts", "rateLimit", "cors", "telemetry", "budget"}
 
 
 def _b64(s):
@@ -94,7 +94,7 @@ def effective(config, chain):
     """A line's modules combined with every floor in the chain."""
     own = config.get("modules") or {}
     mods = {k: (dict(v) if isinstance(v, dict) else v) for k, v in own.items()}
-    floor = {"id": chain[0]["id"], "version": chain[0]["version"], "limits": [], "extra_otlp": []}
+    floor = {"id": chain[0]["id"], "version": chain[0]["version"], "limits": [], "extra_otlp": [], "budgets": []}
     for i, d in enumerate(chain):
         f = d["floor"]
         for r in f.get("require") or []:
@@ -113,6 +113,12 @@ def effective(config, chain):
                 raise ConfigError(f"boundary {d['id']}: rateLimit: limit and window are required")
             floor["limits"].append({"name": "boundary" if i == 0 else f"boundary-{i + 1}", "limit": l["limit"],
                                     "window": duration(l["window"], ""), "key": l.get("key", "ip")})
+        if "budget" in f:
+            from .modules.meter import parse_budget
+            b = parse_budget("boundary" if i == 0 else f"boundary-{i + 1}", f["budget"] or {}, f"boundary {d['id']}: budget")
+            if "meter" not in own:
+                raise ConfigError(f"boundary {d['id']} sets a budget, which needs modules.meter to count spend; declare meter")
+            floor["budgets"].append(b)
         if "cors" in f:
             fc = dict(f["cors"] or {})
             if "cors" in mods:

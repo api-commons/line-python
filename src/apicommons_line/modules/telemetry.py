@@ -37,6 +37,7 @@ def build(block, setup):
     if not isinstance(rate, (int, float)) or not 0 <= rate <= 1:
         raise ConfigError("modules.telemetry.sampleRate: must be between 0 and 1")
     base = base.rstrip("/")
+    setup.setdefault("metrics", [])  # metric objects other modules (meter) contribute
     resource = {"attributes": [s("service.name", setup["config"].get("name") or "line")]}
     bases = [base]
     floor = setup.get("boundary")
@@ -90,7 +91,8 @@ def build(block, setup):
                    "bucketCounts": [str(n) for n in g["buckets"]], "explicitBounds": BOUNDS,
                    "attributes": [s("http.request.method", m), i("http.response.status_code", st)]} for (m, st), g in groups.items()]
         return {"resourceMetrics": [{"resource": resource, "scopeMetrics": [{"scope": SCOPE, "metrics": [
-            {"name": "http.server.request.duration", "unit": "s", "histogram": {"aggregationTemporality": 1, "dataPoints": points}}]}]}]}
+            {"name": "http.server.request.duration", "unit": "s", "histogram": {"aggregationTemporality": 1, "dataPoints": points}},
+            *[m for more in setup.get("metrics", []) for m in more()]]}]}]}
 
     done = setup.get("done") or threading.Event()
 

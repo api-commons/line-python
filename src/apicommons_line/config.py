@@ -11,7 +11,13 @@ KEYS = {"line", "name", "mode", "listen", "upstream", "boundary", "modules"}
 
 
 class ConfigError(Exception):
-    """A configuration this line cannot honor exactly. The line refuses to start."""
+    """A configuration this line cannot honor exactly. The line refuses to start.
+
+    `parts` carries each reason separately, so no reason is split or merged by its text."""
+
+    def __init__(self, message, parts=None):
+        super().__init__(message)
+        self.parts = list(parts) if parts else [message]
 
 
 def load(path):
@@ -55,4 +61,4 @@ def validate(c):
         if missing:
             errs.append("modules: not provided by this install: " + ", ".join(missing))
     if errs:
-        raise ConfigError("; ".join(errs))
+        raise ConfigError("; ".join(errs), errs)

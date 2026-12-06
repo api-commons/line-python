@@ -59,7 +59,7 @@ def _issue(text):
 
 
 def issues_of(err):
-    parts = str(err).split("; ") if isinstance(err, ConfigError) else [str(err)]
+    parts = err.parts if isinstance(err, ConfigError) else [str(err)]
     return [_issue(p) for p in parts if p.strip()]
 
 
@@ -165,6 +165,12 @@ def _meter(w, forward):
         w("    #   - operation: createOrder")
         w("    #     call: 0.01")
         w("    #   - call: 0.001")
+    w("    # Or price AI calls from the provider's published plans, matched by model (APIs.io")
+    w("    # publishes them for each provider, with the page and date every price was read from):")
+    w("    # plans:")
+    w("    #   url: https://raw.githubusercontent.com/api-evangelist/openai/main/plans/openai-plans-pricing.yml")
+    w("    # Cap spend per window; once it is used up, requests get 429 until the window ends:")
+    w("    # budget: { limit: 50, window: 24h }")
 
 
 def init(frm="", out="line.yaml", mode="reverse", upstream="", force=False):
