@@ -36,6 +36,8 @@ def build(block, setup):
                 ex.state["consumer"] = v["consumer"]
                 if v.get("plan"):
                     ex.state["plan"] = v["plan"]
+                if v.get("limits"):
+                    ex.state["plan_limits"] = v["limits"]
                 return next()
             scope_short = scope_short or v.get("insufficient_scope", False)
         if scope_short:
@@ -47,18 +49,48 @@ def build(block, setup):
     return auth
 
 
-def load_keys(c):
+def load_keys(c, metered=False):
     """Read and check a keys document; one at a URL with a pinned key must carry a valid detached signature."""
     raw = read_source(c["keys"])
     if c.get("key"):
         from ..boundary import verify
         verify({"url": c["keys"], "key": c["key"]}, raw)
-    doc = yaml.safe_load(raw)
-    keys = (doc or {}).get("keys") or []
+    doc = yaml.safe_load(raw) or {}
+    keys = doc.get("keys") or []
+    plans = {}
+    for name, p in (doc.get("plans") or {}).items():
+        strict(p if p is not None else {}, {"rateLimit", "budget"}, f"keys: plans.{name}")
+        p = p or {}
+        pid = json.dumps([name, p.get("rateLimit"), p.get("budget")], sort_keys=True, default=str)
+        pl = {"plan": name, "id": pid, "rate": None, "budget": None}
+        if p.get("rateLimit") is not None:
+            r = strict(p["rateLimit"], {"limit", "window"}, f"keys: plans.{name}.rateLimit")
+            lim = r.get("limit")
+            try:
+                w = duration(r.get("window"), "w")
+            except ConfigError:
+                w = 0
+            if not w or isinstance(lim, bool) or not isinstance(lim, int) or lim < 1:
+                raise ConfigError(f"keys: plans.{name}.rateLimit: a limit of at least 1 and a window like 60s")
+            pl["rate"] = {"name": "plan", "limit": lim, "window": w, "key": "consumer"}
+        if p.get("budget") is not None:
+            b = strict(p["budget"], {"limit", "window"}, f"keys: plans.{name}.budget")
+            lim = b.get("limit")
+            try:
+                w = duration(b.get("window"), "w")
+            except ConfigError:
+                w = 0
+            if not w or isinstance(lim, bool) or not isinstance(lim, (int, float)) or lim <= 0:
+                raise ConfigError(f"keys: plans.{name}.budget: a positive limit and a window like 24h")
+            if not metered:
+                raise ConfigError(f"keys: plans.{name}.budget: a plan budget is spent at the meter's prices, and this line declares no meter")
+            pl["budget"] = {"name": "plan " + pid, "limit": lim, "window": w, "key": "consumer"}
+        if pl["rate"] or pl["budget"]:
+            plans[name] = pl
     for i, k in enumerate(keys):
         if not isinstance(k, dict) or not k.get("consumer") or bool(k.get("key")) == bool(k.get("sha256")):
             raise ConfigError(f"keys[{i}]: needs a consumer and exactly one of key or sha256")
-    return keys
+    return {"keys": keys, "plans": plans}
 
 
 def api_key(c, setup=None):
@@ -68,8 +100,9 @@ def api_key(c, setup=None):
     every = duration(c.get("refresh") or "60s", "modules.auth.apiKey.refresh")
     if every <= 0:
         raise ConfigError("modules.auth.apiKey.refresh: a duration like 60s")
+    metered = "meter" in (((setup or {}).get("config") or {}).get("modules") or {})
     try:
-        first = load_keys(c)
+        first = load_keys(c, metered)
     except Exception as e:
         raise ConfigError(f"modules.auth.apiKey.keys: {e}") from e
     current = [first]  # swapped whole: readers see the old list or the new one, never a mix
@@ -79,7 +112,7 @@ def api_key(c, setup=None):
         def refresh():
             while not done.wait(every):
                 try:
-                    current[0] = load_keys(c)
+                    current[0] = load_keys(c, metered)
                 except Exception as e:
                     print(f"line: auth: keeping the last good consumer list: {e}", file=sys.stderr, flush=True)
 
@@ -93,10 +126,11 @@ def api_key(c, setup=None):
         if not presented:
             return {}
         digest = sha256_hex(presented)
-        for k in current[0]:
+        lst = current[0]
+        for k in lst["keys"]:
             if (k.get("key") and hmac.compare_digest(k["key"], presented)) or \
                (k.get("sha256") and hmac.compare_digest(k["sha256"].lower(), digest)):
-                return {"consumer": k["consumer"], "plan": k.get("plan")}
+                return {"consumer": k["consumer"], "plan": k.get("plan"), "limits": lst["plans"].get(k.get("plan"))}
         return {}
 
     return check

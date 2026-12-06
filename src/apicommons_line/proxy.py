@@ -213,6 +213,17 @@ def tunnel(handler, options):
         handler.close_connection = True
 
 
+def implied(name, mods, floor):
+    """Whether a module the line did not declare runs anyway: rateLimit does when a
+    boundary sets limits, or when API keys may carry plan limits."""
+    if name != "rateLimit":
+        return False
+    if floor and floor["limits"]:
+        return True
+    auth = mods.get("auth")
+    return isinstance(auth, dict) and auth.get("apiKey") is not None
+
+
 def build(config, mods, floor=None):
     """The module chain and core options for one combination of line and boundary floor."""
     import threading
@@ -220,13 +231,13 @@ def build(config, mods, floor=None):
     options = {"done": threading.Event()}
     options["endpoints"] = {}  # path -> fn(ex): answered for GET from loopback clients only
     # in_force: every module this build runs, in order, declared or applied by the boundary
-    in_force = [n for n in ORDER if n in mods or (n == "rateLimit" and floor and floor["limits"])]
+    in_force = [n for n in ORDER if n in mods or implied(n, mods, floor)]
     setup = {"config": config, "options": options, "boundary": floor, "done": options["done"], "endpoints": options["endpoints"], "in_force": in_force}
     for sh in (floor or {}).get("shared") or []:
         sh.start(options["done"])
     chain = []
     for name in ORDER:
-        if name not in mods and not (name == "rateLimit" and floor and floor["limits"]):
+        if name not in mods and not implied(name, mods, floor):
             continue
         try:
             mw = factory(name)(mods.get(name), setup)

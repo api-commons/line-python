@@ -167,6 +167,7 @@ def build(block, setup):
     if block.get("budget") is not None:
         budgets.append(parse_budget("default", block["budget"], "modules.meter.budget"))
     budgets += (setup.get("boundary") or {}).get("budgets") or []
+    base_budgets = budgets
     spent = {}  # budget name + key -> [window start, cost]
 
     config = setup["config"]
@@ -236,6 +237,10 @@ def build(block, setup):
 
     def meter(ex, next):
         who = ex.state.get("consumer") or ""
+        budgets = base_budgets
+        p = ex.state.get("plan_limits")
+        if p and p.get("budget"):
+            budgets = base_budgets + [p["budget"]]
         bkey = lambda b: f"{b['name']}|{who or 'ip:' + ex.client_ip}" if b["key"] == "consumer" else b["name"]
         def shared_id(b):
             if b["key"] == "consumer":

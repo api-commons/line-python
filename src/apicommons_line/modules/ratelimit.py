@@ -26,7 +26,8 @@ def build(block, setup):
     floor = setup.get("boundary")
     if floor:
         limits += floor["limits"]
-    if not limits:
+    auth = ((setup.get("config") or {}).get("modules") or {}).get("auth")
+    if not limits and not (isinstance(auth, dict) and auth.get("apiKey") is not None):
         return None
     for l in limits:
         if l["key"] not in ("ip", "consumer", "global"):
@@ -35,10 +36,23 @@ def build(block, setup):
     lock = threading.Lock()
     policy = ", ".join(f'"{l["name"]}";q={l["limit"]};w={int(l["window"])}' for l in limits)
 
+    plans = {}  # plan limits, by plan and settings: changed settings count afresh
+
     def rate_limit(ex, next):
         now = time.monotonic()
         states, over, retry = [], None, 0
-        for l in limits:
+        all, pol = limits, policy
+        p = ex.state.get("plan_limits")
+        if p and p.get("rate"):
+            with lock:
+                pc = plans.get(p["id"])
+                if pc is None:
+                    pc = plans[p["id"]] = {**p["rate"], "windows": {}}
+            all = limits + [pc]
+            pol = ", ".join(x for x in (policy, f'"plan";q={pc["limit"]};w={int(pc["window"])}') if x)
+        if not all:
+            return next()
+        for l in all:
             key = "global"
             if l["key"] == "ip" or (l["key"] == "consumer" and not ex.state.get("consumer")):
                 key = f"ip:{ex.client_ip}"
@@ -62,7 +76,7 @@ def build(block, setup):
             if count > l["limit"]:
                 over = over or l
                 retry = max(retry, t)
-        ex.add_response_header("RateLimit-Policy", policy)
+        ex.add_response_header("RateLimit-Policy", pol)
         ex.add_response_header("RateLimit", ", ".join(states))
         if over:
             ex.add_response_header("Retry-After", str(retry))
