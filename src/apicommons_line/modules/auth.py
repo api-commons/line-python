@@ -268,13 +268,16 @@ def jwt(c, plans=lambda name: None):
             raise ConfigError("modules.auth.jwt.plan.claim: required")
 
     def audiences_for(path):
-        """The longest matching audiences prefix's, else the line-wide ones."""
+        """The longest matching audiences prefix's, else the line-wide ones.
+
+        None means none are configured (no check); a matching prefix whose
+        audiences all drop out lets no token through."""
         best = None
         for prefix, auds in by_path:
             if path_under(path, prefix) and (best is None or len(prefix) > len(best[0])):
                 best = (prefix, auds)
         if best is None:
-            return line_aud
+            return line_aud or None
         rest = path[len(best[0].rstrip("/")):].lstrip("/") if path.startswith(best[0].rstrip("/")) else ""
         seg = rest.split("/", 1)[0]
         out = []
@@ -370,7 +373,7 @@ def jwt(c, plans=lambda name: None):
             return {}
         aud = claims.get("aud")
         want = audiences_for(ex.path)
-        if want and not ((isinstance(aud, str) and aud in want) or (isinstance(aud, list) and any(x in want for x in aud))):
+        if want is not None and not ((isinstance(aud, str) and aud in want) or (isinstance(aud, list) and any(x in want for x in aud))):
             return {}
         granted = set(claims.get("scp") or []) | set(str(claims.get("scope") or "").split())
         if any(s not in granted for s in c.get("scopes") or []):
