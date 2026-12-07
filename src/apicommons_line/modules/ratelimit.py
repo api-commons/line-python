@@ -66,16 +66,16 @@ def build(block, setup):
         states, over, retry = [], None, 0
         all, pol = limits, policy
         p = ex.state.get("plan_limits")
-        if p and p.get("rate"):
+        if p and p.get("rates"):
             with lock:
                 for pid in list(plans):  # settings replaced by a refresh, once their windows are over
-                    if pid != p["id"] and sweep(plans[pid], now) == 0:
+                    if pid != p["id"] and sum(sweep(pc, now) for pc in plans[pid]) == 0:
                         del plans[pid]
-                pc = plans.get(p["id"])
-                if pc is None:
-                    pc = plans[p["id"]] = {**p["rate"], "windows": {}}
-            all = limits + [pc]
-            pol = ", ".join(x for x in (policy, f'"plan";q={pc["limit"]};w={int(pc["window"])}') if x)
+                pcs = plans.get(p["id"])
+                if pcs is None:
+                    pcs = plans[p["id"]] = [{**r, "windows": {}} for r in p["rates"]]
+            all = limits + pcs
+            pol = ", ".join(x for x in [policy] + [f'"{pc["name"]}";q={pc["limit"]};w={int(pc["window"])}' for pc in pcs] if x)
         if not all:
             return next()
         for l in all:
