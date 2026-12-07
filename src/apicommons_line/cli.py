@@ -10,7 +10,7 @@ import yaml
 from .config import ConfigError, load
 from .modules import MODULES, ORDER, read_source
 
-SETTINGS = "line, name, mode, listen, upstream, boundary and modules"
+SETTINGS = "line, name, mode, listen, upstream, health, boundary and modules"
 
 
 def fix_for(path, msg):

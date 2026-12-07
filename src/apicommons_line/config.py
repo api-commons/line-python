@@ -7,7 +7,7 @@ import yaml
 from .modules import MODULES
 
 SPEC_VERSION = "0.1"
-KEYS = {"line", "name", "mode", "listen", "upstream", "boundary", "modules"}
+KEYS = {"line", "name", "mode", "listen", "upstream", "health", "boundary", "modules"}
 
 
 class ConfigError(Exception):
@@ -33,6 +33,8 @@ def validate(c):
     errs = [f"{k}: unknown key" for k in c if k not in KEYS]
     if c.get("line") != SPEC_VERSION:
         errs.append(f"line: {c.get('line')!r} is not a supported version (this install speaks {SPEC_VERSION})")
+    if "health" in c and not (isinstance(c["health"], str) and c["health"].startswith("/")):
+        errs.append(f"health: {c['health']!r} must be a path starting with /")
     mode = c.get("mode")
     if mode == "reverse":
         u = urlparse(str(c.get("upstream", "")))

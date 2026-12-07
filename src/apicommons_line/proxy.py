@@ -297,6 +297,8 @@ def create_line(config):
 
         def handle_one(self):
             ex = Exchange(self)
+            if config.get("health") and ex.method in ("GET", "HEAD") and not urlsplit(ex.target).scheme and ex.path == config["health"]:
+                return ex.respond(200, [("Content-Type", "application/json")], b'{"status":"ok"}')
             try:
                 endpoint = current[0][1]["endpoints"].get(ex.path)
                 if endpoint and ex.method == "GET" and not urlsplit(ex.target).scheme and is_loopback(ex.client_ip):
