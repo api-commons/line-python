@@ -111,7 +111,7 @@ def anonymous(a, key_cfg, plans):
             return True
         if key_cfg:
             if key_cfg.get("in") == "query":
-                return key_cfg["name"] in parse_qs(ex.query, keep_blank_values=True)
+                return bool((parse_qs(ex.query).get(key_cfg["name"]) or [""])[0])
             return bool(ex.header(key_cfg["name"]))
         return False
 
@@ -151,6 +151,7 @@ def load_keys(c, metered=False):
                 rates = [rates]
             if not rates:
                 raise ConfigError(f"keys: plans.{name}.rateLimit: {{limit, window}} or a list of them")
+        seen = set()
         for r in rates or []:
             r = strict(r, {"limit", "window"}, f"keys: plans.{name}.rateLimit")
             lim = r.get("limit")
@@ -160,6 +161,9 @@ def load_keys(c, metered=False):
                 w = 0
             if not w or isinstance(lim, bool) or not isinstance(lim, int) or lim < 1:
                 raise ConfigError(f"keys: plans.{name}.rateLimit: a limit of at least 1 and a window like 60s")
+            if w in seen:
+                raise ConfigError(f"keys: plans.{name}.rateLimit: two limits with the window {r.get('window')}")
+            seen.add(w)
             n = f"plan-{r.get('window')}" if len(rates) > 1 else "plan"
             pl["rates"].append({"name": n, "limit": lim, "window": w, "key": "consumer"})
         if p.get("budget") is not None:
