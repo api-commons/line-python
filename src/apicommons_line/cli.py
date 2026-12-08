@@ -31,6 +31,8 @@ def fix_for(path, msg):
     if path.startswith("modules."):
         m = path[len("modules."):]
         return f"correct modules.{m} as https://github.com/api-commons/line-spec/blob/main/MODULES.md#{m.lower()} describes it"
+    if path == "hub.token" and "never written" not in msg:
+        return "set the environment variable or file hub.token names to the line token the hub issued (HUB.md)"
     if path.startswith("boundary"):
         return ("check the boundary URL can be fetched, is signed with the pinned key if one is set, "
                 "and that this line declares every module the boundary requires (BOUNDARIES.md)")
@@ -71,6 +73,12 @@ def check(path):
         return issues_of(e)
     except Exception as e:
         return [{"path": "", "message": str(e), "fix": fix_for("", "")}]
+    if config.get("hub"):
+        from .hub import start as start_hub
+        try:
+            start_hub(config["hub"])  # what would refuse the start, check reports
+        except ConfigError as e:
+            return issues_of(e)
     try:
         if config.get("boundary"):
             from .boundary import fetch_chain, _build
