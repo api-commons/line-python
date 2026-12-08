@@ -19,7 +19,7 @@ Python 3.10+ standard library (`http.server`, `http.client`, `socket`, `ssl`); t
 
 ## Status
 
-Passes the full Line 0.1 conformance suite (181 of 181, every suite including `hub`: a `hub` declaration turns on telemetry, meter and the hub's signed consumer list, and its token goes only to the hub). Modules: `timeouts`, `cors`, `auth` (API key, JWT with RS256/ES256 from the issuer's published keys), `rateLimit` (IETF RateLimit headers), `routes` (prefix rules, OpenAPI operation matching), `telemetry` (OpenTelemetry traces, logs and metrics over OTLP/HTTP JSON, W3C Trace Context). `boundary` is provided (a signed, fetched boundary that the line keeps fresh). `routes.overlay` is not provided yet, so declaring it is a refusal to start, as the specification requires.
+Passes the full Line 0.1 conformance suite (184 of 184, every suite including `hub`: a `hub` declaration turns on telemetry, meter and the hub's signed consumer list, and its token goes only to the hub). Modules: `timeouts`, `cors`, `auth` (API key, JWT with RS256/ES256 from the issuer's published keys), `rateLimit` (IETF RateLimit headers), `routes` (prefix rules, OpenAPI operation matching), `telemetry` (OpenTelemetry traces, logs and metrics over OTLP/HTTP JSON, W3C Trace Context). `boundary` is provided (a signed, fetched boundary that the line keeps fresh). `routes.overlay` is not provided yet, so declaring it is a refusal to start, as the specification requires.
 
 Each module is its own Python module under `apicommons_line/modules/`, imported only when a configuration declares it. Others can be added with `register(name, import_path)`.
 

@@ -267,6 +267,7 @@ def build(block, setup):
                 ex.add_response_header("Retry-After", str(retry))
                 return ex.problem(429, "Budget Exhausted", "the spend budget for this window is used up")
         rec = Recorder()
+        mcp_op = mcp_tool(ex) if not ex.state.get("operation") else ""
         ex.observers.append(rec)
         try:
             next()
@@ -276,7 +277,7 @@ def build(block, setup):
             return
         rec.status = ex.status
         host = urlsplit(ex.target).hostname or (ex.header("host") or "").rsplit(":", 1)[0]
-        op = ex.state.get("operation")
+        op = ex.state.get("operation") or mcp_op
         if not op:
             if direction == "consumed":
                 op = f"{ex.method} {host}"
@@ -328,3 +329,26 @@ def build(block, setup):
                 sp[1] += n["cost"]
 
     return meter
+
+
+MCP_MAX = 1 << 20
+
+
+def mcp_tool(ex):
+    """Name an MCP tool call "tools/call <name>" (MODULES.md meter): a POST with a
+    JSON body of at most 1 MiB that is one JSON-RPC 2.0 message calling tools/call.
+    The body is only read, never changed: the upstream receives it as sent."""
+    if ex.method != "POST" or "json" not in (ex.header("content-type") or "").lower():
+        return ""
+    raw = ex.body()
+    if not raw or len(raw) > MCP_MAX:
+        return ""
+    try:
+        msg = json.loads(raw)
+    except ValueError:
+        return ""
+    if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0" or msg.get("method") != "tools/call":
+        return ""
+    params = msg.get("params")
+    name = params.get("name") if isinstance(params, dict) else None
+    return f"tools/call {name}" if isinstance(name, str) and name else ""
