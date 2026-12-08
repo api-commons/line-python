@@ -252,6 +252,9 @@ def build(config, mods, floor=None):
 def create_line(config):
     """Build the server for a validated configuration: core proxy plus declared modules."""
     from .boundary import start
+    if config.get("hub"):
+        from .hub import start as start_hub
+        start_hub(config["hub"])
     current = [None]  # (chain, options), swapped whole by a boundary refresh
     if config.get("boundary"):
         current[0] = start(config, lambda built: current.__setitem__(0, built))

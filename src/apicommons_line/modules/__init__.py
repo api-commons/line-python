@@ -63,7 +63,9 @@ def read_source(uri):
         with open(url2pathname(u.path), "rb") as f:
             return f.read()
     if u.scheme in ("http", "https"):
-        with urllib.request.urlopen(uri, timeout=10) as resp:
+        from ..hub import authorize
+        req = urllib.request.Request(uri, headers=authorize(uri, {}))
+        with urllib.request.urlopen(req, timeout=10) as resp:
             return resp.read()
     raise ValueError(f"{uri}: unsupported scheme")
 

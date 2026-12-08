@@ -7,7 +7,7 @@ import yaml
 from .modules import MODULES
 
 SPEC_VERSION = "0.1"
-KEYS = {"line", "name", "mode", "listen", "upstream", "health", "boundary", "modules"}
+KEYS = {"line", "name", "mode", "listen", "upstream", "health", "boundary", "hub", "modules"}
 
 
 class ConfigError(Exception):
@@ -30,6 +30,14 @@ def load(path):
 def validate(c):
     if not isinstance(c, dict):
         raise ConfigError("config: must be a mapping")
+    if "hub" in c:
+        from . import hub
+        herrs = hub.validate(c["hub"])
+        if herrs:
+            raise ConfigError("; ".join(herrs), herrs)
+        if not isinstance(c.get("modules"), (dict, type(None))):
+            raise ConfigError("modules: must be a mapping")
+        hub.expand(c)  # before the module check: what hub declares is declared
     errs = [f"{k}: unknown key" for k in c if k not in KEYS]
     if c.get("line") != SPEC_VERSION:
         errs.append(f"line: {c.get('line')!r} is not a supported version (this install speaks {SPEC_VERSION})")

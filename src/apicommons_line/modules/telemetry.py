@@ -11,6 +11,7 @@ import urllib.request
 from . import strict
 from ..config import ConfigError, SPEC_VERSION
 
+from ..hub import authorize
 from ..shared import INSTANCE_ID
 
 TRACEPARENT = re.compile(r"00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})")
@@ -56,7 +57,7 @@ def build(block, setup):
         # Dropped on failure: telemetry never holds up the line.
         for b in bases:
             try:
-                req = urllib.request.Request(b + path, json.dumps(body).encode(), {"Content-Type": "application/json"})
+                req = urllib.request.Request(b + path, json.dumps(body).encode(), authorize(b + path, {"Content-Type": "application/json"}))
                 urllib.request.urlopen(req, timeout=3).close()
             except Exception:
                 pass
